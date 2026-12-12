@@ -953,14 +953,125 @@
             };
             setTimeout(sendHeight, 300);
             setTimeout(sendHeight, 1000);
+       window.addEventListener("DOMContentLoaded", () => {
+        const dockContainer = document.getElementById("tab-dock");
+        if (!dockContainer) return;
+
+        // 外側のスプレッドシート同期データ(dailyMap)から「直近1か月(30日間)の平均値」を算出
+        function computeRecentMonthStats() {
+          const all = Object.values(dailyMap || {}).sort((a, b) => a.date.localeCompare(b.date));
+          if (!all.length) return null;
+
+          const latestDate = all[all.length - 1].date;
+          const ym = latestDate.slice(0, 7); // 例: "2026-12"
+          const [y, m, d] = latestDate.split('-').map(Number);
+          const cutoff = new Date(y, m - 1, d);
+          cutoff.setDate(cutoff.getDate() - 29);
+          const cutoffStr = `${cutoff.getFullYear()}-${('0' + (cutoff.getMonth() + 1)).slice(-2)}-${('0' + cutoff.getDate()).slice(-2)}`;
+
+          const recent = all.filter(r => r.date >= cutoffStr);
+          const mean = (arr, key, digits = 1) => {
+            const vals = arr.map(r => r[key]).filter(v => typeof v === 'number' && !isNaN(v));
+            if (!vals.length) return null;
+            const v = vals.reduce((a, b) => a + b, 0) / vals.length;
+            return digits === 0 ? Math.round(v) : +v.toFixed(digits);
+          };
+
+          // 腹囲は直近1か月の平均（記録がなければ最後に測定した最新値）
+          const latestWaist = [...all].reverse().find(r => typeof r.waist === 'number' && !isNaN(r.waist))?.waist ?? null;
+          const waistVal = mean(recent, 'waist', 1) ?? latestWaist;
+
+          return {
+            ym,
+            weight: mean(recent, 'weight', 1),
+            bmi: mean(recent, 'bmi', 1),
+            fatPct: mean(recent, 'fatPct', 1),
+            waist: waistVal,
+            sbp: mean(recent, 'sys', 0),
+            dbp: mean(recent, 'dia', 0),
+            pulse: mean(recent, 'pulse', 0)
+          };
+        }
+
+        let origHtmlStr = b64ToUtf8(ORIG_B64);
+
+        // 元のHTML内の固定値「2026-10」と「waist: 77.0」を動的表示に置換
+        origHtmlStr = origHtmlStr
+          .replace("'2026-10現在(日常)'", "(curStats.ym ? curStats.ym + '現在(1か月平均)' : '現在(1か月平均)')")
+          .replace(
+            '2026-10 現在<br><span style="font-size:0.68rem;">日常測定平均</span>',
+            '${curStats.ym || "現在"} 現在<br><span style="font-size:0.68rem;">直近1か月平均</span>'
+          )
+          .replace('waist: 77.0,', 'waist: curStats.waist ?? 77.0,');
+
+        // 元のHTML内でドックタブだけを表示し、親画面から直近1か月平均を受け取るスクリプトを注入
+        const injectCss = `<style>
+          body { background: transparent !important; padding: 0 !important; margin: 0 !important; overflow-x: hidden; }
+          header, .top-bar, .kpi-grid, .nav-tabs, .sync-panel, #tab-dashboard, #tab-daily { display: none !important; }
+          .container, main { padding: 0 !important; max-width: 100% !important; margin: 0 !important; }
+        </style>
+        <script>
+          window._externalCurStats = null;
+          window.addEventListener('message', (e) => {
+            if (e.data && e.data.type === 'update-dock-current' && e.data.stats) {
+              window._externalCurStats = e.data.stats;
+              if (typeof renderCheckupTab === 'function') {
+                renderCheckupTab(e.data.stats);
+              }
+              const bpEl = document.getElementById('ck-kpi-bp');
+              if (bpEl && e.data.stats.sbp && e.data.stats.dbp) {
+                bpEl.textContent = '159/102 → ' + e.data.stats.sbp + '/' + e.data.stats.dbp;
+              }
+            }
+          });
+          window.addEventListener('load', () => {
+            if (typeof renderCheckupTab === 'function') {
+              const _origRenderCheckup = renderCheckupTab;
+              renderCheckupTab = function(liveCurrent) {
+                return _origRenderCheckup(window._externalCurStats || liveCurrent);
+              };
+            }
+            const btns = Array.from(document.querySelectorAll('button, .tab-btn'));
+            const dockBtn = btns.find(b => b.textContent.includes('人間ドック') || b.textContent.includes('健診'));
+            if (dockBtn) dockBtn.click();
+            const sendHeight = () => {
+              const h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 1200);
+              window.parent.postMessage({ type: 'dock-resize', height: h }, '*');
+            };
+            setTimeout(sendHeight, 300);
+            setTimeout(sendHeight, 1000);
             window.addEventListener('resize', sendHeight);
             document.addEventListener('click', () => setTimeout(sendHeight, 200));
           });
         <\/script>`;
+
         origHtmlStr = origHtmlStr.replace("</head>", injectCss + "</head>");
         dockContainer.innerHTML = '<iframe id="orig-dock-frame" style="width:100%; min-height:1800px; border:none; background:transparent;" scrolling="no"></iframe>';
         const frame = document.getElementById("orig-dock-frame");
+
+        function postCurrentStatsToDock() {
+          const stats = computeRecentMonthStats();
+          if (stats && frame && frame.contentWindow) {
+            frame.contentWindow.postMessage({ type: 'update-dock-current', stats }, '*');
+          }
+        }
+
+        frame.addEventListener("load", () => {
+          postCurrentStatsToDock();
+          setTimeout(postCurrentStatsToDock, 800);
+        });
         frame.srcdoc = origHtmlStr;
+
+        // スプレッドシート同期後に親のrenderAll()が走ったら、自動でドックタブへ最新1か月平均を送信
+        if (typeof renderAll === "function") {
+          const _origRenderAll = renderAll;
+          renderAll = function() {
+            const res = _origRenderAll.apply(this, arguments);
+            postCurrentStatsToDock();
+            return res;
+          };
+        }
+
         window.addEventListener("message", (e) => {
           if (e.data && e.data.type === "dock-resize" && frame) {
             frame.style.height = (e.data.height + 60) + "px";
@@ -970,4 +1081,4 @@
     })();
   </script>
   </body>
-</html>
+</html>     
