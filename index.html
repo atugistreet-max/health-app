@@ -942,17 +942,7 @@
           .container, main { padding: 0 !important; max-width: 100% !important; margin: 0 !important; }
         </style>
         <script>
-          window.addEventListener('load', () => {
-            // 元のコードの人間ドックタブ切り替えボタンを自動クリックして表示
-            const btns = Array.from(document.querySelectorAll('button, .tab-btn'));
-            const dockBtn = btns.find(b => b.textContent.includes('人間ドック') || b.textContent.includes('健診'));
-            if (dockBtn) dockBtn.click();
-            const sendHeight = () => {
-              const h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 1200);
-              window.parent.postMessage({ type: 'dock-resize', height: h }, '*');
-            };
-            setTimeout(sendHeight, 300);
-            setTimeout(sendHeight, 1000);
+
        window.addEventListener("DOMContentLoaded", () => {
         const dockContainer = document.getElementById("tab-dock");
         if (!dockContainer) return;
