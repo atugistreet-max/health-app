@@ -934,18 +934,6 @@
       window.addEventListener("DOMContentLoaded", () => {
         const dockContainer = document.getElementById("tab-dock");
         if (!dockContainer) return;
-        let origHtmlStr = b64ToUtf8(ORIG_B64);
-        // 元のHTML内でドックタブだけを表示する専用スタイルとスクリプトを追加
-        const injectCss = `<style>
-          body { background: transparent !important; padding: 0 !important; margin: 0 !important; overflow-x: hidden; }
-          header, .top-bar, .kpi-grid, .nav-tabs, .sync-panel, #tab-dashboard, #tab-daily { display: none !important; }
-          .container, main { padding: 0 !important; max-width: 100% !important; margin: 0 !important; }
-        </style>
-        <script>
-
-       window.addEventListener("DOMContentLoaded", () => {
-        const dockContainer = document.getElementById("tab-dock");
-        if (!dockContainer) return;
 
         // 外側のスプレッドシート同期データ(dailyMap)から「直近1か月(30日間)の平均値」を算出
         function computeRecentMonthStats() {
@@ -985,14 +973,17 @@
 
         let origHtmlStr = b64ToUtf8(ORIG_B64);
 
-        // 元のHTML内の固定値「2026-10」と「waist: 77.0」を動的表示に置換
+        // 元のHTML内の固定値「2026-10」とnowColMap内の「waist: 77.0」を動的表示に置換
         origHtmlStr = origHtmlStr
           .replace("'2026-10現在(日常)'", "(curStats.ym ? curStats.ym + '現在(1か月平均)' : '現在(1か月平均)')")
           .replace(
             '2026-10 現在<br><span style="font-size:0.68rem;">日常測定平均</span>',
             '${curStats.ym || "現在"} 現在<br><span style="font-size:0.68rem;">直近1か月平均</span>'
           )
-          .replace('waist: 77.0,', 'waist: curStats.waist ?? 77.0,');
+          .replace(
+            'weight: curStats.weight,\n          waist: 77.0,',
+            'weight: curStats.weight,\n          waist: curStats.waist ?? 77.0,'
+          );
 
         // 元のHTML内でドックタブだけを表示し、親画面から直近1か月平均を受け取るスクリプトを注入
         const injectCss = `<style>
@@ -1011,6 +1002,11 @@
               const bpEl = document.getElementById('ck-kpi-bp');
               if (bpEl && e.data.stats.sbp && e.data.stats.dbp) {
                 bpEl.textContent = '159/102 → ' + e.data.stats.sbp + '/' + e.data.stats.dbp;
+              }
+              const summaryEl = document.getElementById('checkup-summary-label');
+              if (summaryEl && e.data.stats.ym) {
+                const parts = e.data.stats.ym.split('-');
+                summaryEl.textContent = summaryEl.textContent.replace(/2026年10月現在（日常平均）/, parts[0] + '年' + parseInt(parts[1], 10) + '月現在（直近1か月平均）');
               }
             }
           });
@@ -1071,4 +1067,4 @@
     })();
   </script>
   </body>
-</html>     
+</html>
